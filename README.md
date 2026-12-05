@@ -9,7 +9,7 @@ App Store, Freeform and Shortcuts build their welcome and "What's New" sheets fr
 The package has two modules:
 
 - **`COnBoardingKit`** is one Objective-C header. It declares every class the SDK's `OnBoardingKit.tbd` exports (29 classes) and the 72 privacy identifiers, with the types recovered from the framework's code: typed collections, block signatures, nullability, and enums for the integers the framework takes. Each member carries the macOS release that introduced it; the deployment target is macOS 14.
-- **`OnBoardingKit`** re-exports `COnBoardingKit` and adds what Swift is missing: a page described as values (`OBTemplatePage`) that the container assembles, a result builder for the bullet list, closures in place of the container's target/action buttons, `async` presentation of privacy pages, and initializers with default arguments.
+- **`OnBoardingKit`** re-exports `COnBoardingKit` and adds what Swift is missing: a page described as values (`OBTemplatePage`) that the container assembles and can size to its content, a result builder for the bullet list, closures in place of the container's target/action buttons, `async` presentation of privacy pages, and initializers with default arguments.
 
 [Documentations/Internal/DeclarationSources.md](Documentations/Internal/DeclarationSources.md) says where every declaration and type comes from and which members macOS releases removed.
 
@@ -22,7 +22,7 @@ The package has two modules:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Mx-Iris/swift-onboardingkit.git", from: "0.2.1"),
+    .package(url: "https://github.com/Mx-Iris/swift-onboardingkit.git", from: "0.3.0"),
 ],
 targets: [
     .target(name: "YourTarget", dependencies: [.product(name: "OnBoardingKit", package: "swift-onboardingkit")]),
@@ -86,6 +86,27 @@ Either way the controller opens at the size the framework gives its own sheets: 
 page.size = OBTemplateContainerViewController.sheetSize(forParentWindowSize: window.frame.size)
 ```
 
+### Sizing a page to its content
+
+At the framework's sheet size a page with more than about four rows scrolls. `sizeToFitContent(maximumHeight:)` makes the page as tall as its content instead, keeping its width. Call it before presenting the page as a sheet, or, for a window of its own, once the window has its final style and before it is on screen; the window's title bar is counted when the content runs under it.
+
+```swift
+let controller = OBTemplateContainerViewController(page: page, primaryButton: .init("Continue") { $0.dismiss(nil) })
+controller.sizeToFitContent(maximumHeight: window.screen?.visibleFrame.height ?? .greatestFiniteMagnitude)
+window.contentViewController?.presentAsSheet(controller)
+```
+
+```swift
+let pageWindow = NSWindow(contentViewController: controller)
+pageWindow.styleMask = [.titled, .fullSizeContentView]
+pageWindow.titlebarAppearsTransparent = true
+controller.sizeToFitContent(maximumHeight: NSScreen.main?.visibleFrame.height ?? .greatestFiniteMagnitude)
+pageWindow.center()
+pageWindow.makeKeyAndOrderFront(nil)
+```
+
+A page whose content needs more than `maximumHeight` stops at it and scrolls.
+
 ### A privacy page
 
 ```swift
@@ -113,7 +134,7 @@ templateView.contentArea = bulletList;
 - **This is SPI.** Nothing here is promised by Apple, and any of it can change in an OS update. macOS 27.2 removed three members that 27.0 still had.
 - **The framework is linked weakly.** On a system without it the app launches and every class of it is `nil`, so creating one would crash. Check first, for example with `NSClassFromString("OBTemplateContainerViewController") != nil`, and skip the page when it is missing.
 - **The tests check the header against the running system.** `swift test` reads the header and fails on any declared class, method or property accessor the running macOS does not have, so a removal shows up as a failing test rather than an unrecognized-selector crash.
-- **`OBTemplateView` builds its subviews the first time it draws.** Until then `subviews` is empty and `contentArea` is not in the hierarchy. Set its properties at any time before that.
+- **`OBTemplateView` builds its subviews the first time it draws.** Until then `subviews` is empty and `contentArea` is not in the hierarchy. Set its properties at any time before that. A template that builds them in no window at all lays its content out about 280 points wide and keeps that width once it is in a window or a sheet; `sizeToFitContent(maximumHeight:)` lends a page outside a window a borderless one for that reason.
 - **The framework's container sets no size, and its template would hold it at 0 × 0.** The template is created with a zero frame and translates its autoresizing mask, while the container pins its edges with constraints; the container's own view starts at zero. The Swift initializer `init(templateView:primaryButton:secondaryButton:cancelButton:)` turns the translation off and sets `preferredContentSize`. Using an Objective-C initializer or setting `templateView` yourself, do both, or the window or sheet opens at 0 × 0 and never draws.
 - **The template's type decides its side margins.** The template initializers give it `.standard`, with 175-point margins meant for a whole window; in a 482-point sheet the text becomes a column about 130 points wide. The Swift container initializer turns a standard (or unspecified) template and its bullet list `.centered`: 68-point margins, rows 344 points wide. A template given another type keeps it. The template does not pass its type on to its bullet list, so set both when you choose one yourself.
 - **`layoutStyle` is read only while the template view is created.** Pass it to the initializer.
